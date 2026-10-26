@@ -10,7 +10,7 @@ import Moodboard from './components/Moodboard'
 import ClientSwitcher from './components/ClientSwitcher'
 import SignIn from './components/SignIn'
 import { canManageAccounts } from './lib/permissions'
-import { Mark, SignOut, Users } from './components/Icons'
+import { SignOut, Users } from './components/Icons'
 
 export default function App() {
   return (
@@ -107,15 +107,9 @@ function Shell() {
   return (
     <div className="app-frame">
       <header className="topbar">
-        {/* Ours, and the only thing on this side: whose software this is gets
-            said once, on the left, and then stays out of the way. */}
-        <span className="brand-mark" aria-label="Mimant Studio">
-          <Mark />
-        </span>
-
         {/* On a phone the rail joins the bar rather than standing on its own
-            line under it. One strip across the top: who we are, which app,
-            and then everything to do with the account at the far end. */}
+            line under it. One strip across the top: which app you are in, and
+            then everything to do with the account at the far end. */}
         {narrow && <AppRail active={app} onSelect={setApp} />}
 
         <div className="topbar-right">

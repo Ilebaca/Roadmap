@@ -258,24 +258,13 @@ button, input, select, textarea {
   padding: 0 var(--stage-margin);
   display: flex;
   align-items: center;
-  justify-content: space-between;
+  /* Everything in this bar belongs to the account, so it all sits at the far
+     end. It was `space-between` to hold the mark apart from it; with one child
+     left, `space-between` would have put that child at the start instead and
+     swung the whole cluster to the left. On a phone the rail joins the row and
+     the mobile rule below starts it from the left again. */
+  justify-content: flex-end;
 }
-
-/* ---------- the studio's mark (top-left) ----------------------------------- */
-/* An icon, not a mark floating on the ground: the artwork comes with its own
-   light tile and keeps it here, at the proportions it is drawn at — the mark
-   two thirds the height of the tile, centred, on the tile's own grey. */
-.brand-mark {
-  display: grid; place-items: center;
-  width: 34px; height: 34px;
-  border-radius: 8px;
-  background: #ECEDEF;
-  color: var(--accent);
-  flex: none;
-}
-/* Taller than it is wide, so it is sized by its height and the width follows —
-   setting both would squash it. */
-.brand-mark svg { height: 22px; width: auto; display: block; }
 
 /* ---------- client identity (far right) ----------------------------------- */
 .client-id-wrap { position: relative; }
