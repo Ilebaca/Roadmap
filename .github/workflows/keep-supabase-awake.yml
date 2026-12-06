@@ -1,10 +1,21 @@
-# A Supabase project on the free plan is paused after a week with no activity,
-# and a paused project means the app cannot sign anyone in. One request a day is
-# meant to count as activity, so this asks it a trivial question every morning.
+# A Supabase project on the free plan is paused after a week of low activity,
+# and a paused project means the app cannot sign anyone in — its address stops
+# existing in DNS, so every client gets nothing at all.
 #
-# It is a smoke alarm as much as a ping: if it fails, the app is down for every
-# client, not just for this workflow. Read the error it prints — it says which
-# of the three things went wrong.
+# Supabase's own wording is "typically a few user requests to the database each
+# day over the previous week is enough to keep the project from being paused",
+# with the warning that your usage may still not be enough. This asked ONE
+# question a day, which sat exactly on that line, and on 4 December the project
+# was paused anyway with the ping passing every morning right up to it. So it
+# asks four times a day now, three questions each time.
+#
+# It is still best-effort, and worth being plain about: the ONLY guarantee
+# against pausing is the Pro plan. Free projects can be paused whatever this
+# does, and this cannot wake one up again — only pressing Restore can.
+#
+# It is also a smoke alarm. If it fails, the app is down for every client, not
+# just for this workflow; the error it prints says which of the three things
+# went wrong.
 #
 # It needs two repository secrets — Settings -> Secrets and variables -> Actions:
 #   SUPABASE_URL       https://YOUR-PROJECT.supabase.co
@@ -13,17 +24,17 @@ name: Keep Supabase awake
 
 on:
   schedule:
-    # 06:17 UTC. Not on the hour on purpose: GitHub's scheduler is busiest then
-    # and runs get delayed or dropped, and a dropped run is a day of silence.
-    - cron: '17 6 * * *'
-  # A Run workflow button, so you can prove it works without waiting a day.
+    # Four times a day, six hours apart. Not on the hour on purpose: GitHub's
+    # scheduler is busiest then and runs get delayed or dropped.
+    - cron: '17 2,8,14,20 * * *'
+  # A Run workflow button, so you can prove it works without waiting.
   workflow_dispatch:
 
 jobs:
   ping:
     runs-on: ubuntu-latest
     steps:
-      - name: Ask Supabase for one row
+      - name: Ask Supabase a few questions
         env:
           URL: ${{ secrets.SUPABASE_URL }}
           KEY: ${{ secrets.SUPABASE_ANON_KEY }}
@@ -36,8 +47,8 @@ jobs:
           fi
 
           # Row-level security answers an anonymous caller with an empty list,
-          # which is the point: no data comes back, but the project has been
-          # spoken to. A 200 with [] is a pass.
+          # which is the point: no data comes back, but the database has been
+          # made to do a real query. A 200 with [] is a pass.
           ask() {
             # curl leaves the file untouched if it never connects, so start
             # empty rather than printing a stale body next to a failure.
@@ -45,25 +56,34 @@ jobs:
             curl -sS -o response.txt -w '%{http_code}' --max-time 30 \
               -H "apikey: $KEY" \
               -H "Authorization: Bearer $KEY" \
-              "${URL%/}/rest/v1/projects?select=id&limit=1"
+              "${URL%/}/rest/v1/$1?select=id&limit=1"
           }
 
-          # Asked twice, twenty seconds apart. A single missed answer is a blip
-          # on somebody's network; two is a project that is actually unwell, and
-          # an alarm that cries wolf is one nobody reads.
-          status=0
-          code=$(ask) || status=$?
-          if [ "$status" != 0 ] || [ "$code" != "200" ]; then
-            echo "First try: ${code:-no answer} (curl exit $status). Asking again in 20s."
-            sleep 20
+          # Three different tables, so this is three queries rather than one
+          # answered three times. Asked twice over if the first round does not
+          # land: a single missed answer is somebody's network, two is a
+          # project that is actually unwell, and an alarm that cries wolf is
+          # one nobody reads.
+          attempt() {
             status=0
-            code=$(ask) || status=$?
+            code=""
+            for table in projects phases blocks; do
+              code=$(ask "$table") || { status=$?; return 0; }
+              [ "$code" = "200" ] || return 0
+            done
+          }
+
+          attempt
+          if [ "$status" != 0 ] || [ "$code" != "200" ]; then
+            echo "First round: ${code:-no answer} (curl exit $status). Asking again in 20s."
+            sleep 20
+            attempt
           fi
 
           # Nothing answered at all. The usual cause by far: the project is
           # paused, and a paused project's address stops existing in DNS — so
           # this is what a paused project looks like from the outside, and the
-          # ping cannot wake it up again. Somebody has to press Resume.
+          # ping cannot wake it up again. Somebody has to press Restore.
           if [ "$status" != 0 ]; then
             case "$status" in
               6) why="its address does not exist in DNS, which is what a PAUSED project looks like" ;;
@@ -80,10 +100,25 @@ jobs:
           echo "HTTP $code"
           head -c 400 response.txt; echo
 
-          if [ "$code" != "200" ]; then
-            echo "::error::Supabase answered $code, so the project is awake but refused the"
-            echo "::error::question. 401 or 403 means the key was rotated: update the"
-            echo "::error::SUPABASE_ANON_KEY secret (and Vercel's VITE_SUPABASE_ANON_KEY with it)."
-            exit 1
-          fi
-          echo "Still awake."
+          case "$code" in
+            200)
+              echo "Still awake."
+              ;;
+            401|403)
+              echo "::error::Supabase answered $code: the key was refused. It was probably rotated —"
+              echo "::error::update the SUPABASE_ANON_KEY secret here, and Vercel's"
+              echo "::error::VITE_SUPABASE_ANON_KEY with it, then redeploy."
+              exit 1
+              ;;
+            5*)
+              echo "::error::Supabase answered $code, which is the project itself being unwell —"
+              echo "::error::often it is still starting after a restore. Wait a few minutes and run"
+              echo "::error::this workflow again before worrying; check status.supabase.com if it stays."
+              exit 1
+              ;;
+            *)
+              echo "::error::Supabase answered $code, which is none of the usual answers. The body"
+              echo "::error::above is what it said."
+              exit 1
+              ;;
+          esac
